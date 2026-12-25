@@ -1,0 +1,51 @@
+{
+ "Starr Smart Health": {
+  "version": "2026-12-22",
+  "room_pct_si": {
+   "normal": 0.01,
+   "icu": 0.02
+  },
+  "cataract_cap": 40000,
+  "copay": {
+   "pct": 10,
+   "min_age": 61
+  }
+ },
+ "Starr Family Floater": {
+  "version": "2026-12-22",
+  "room_abs": {
+   "normal": 6000,
+   "icu": 12000
+  },
+  "cataract_cap": 35000,
+  "copay": null
+ },
+ "Starr Senior Care": {
+  "version": "2026-12-22",
+  "room_abs": {
+   "normal": 5000,
+   "icu": 10000
+  },
+  "cataract_cap": 30000,
+  "copay": {
+   "pct": 20,
+   "min_age": 0
+  }
+ },
+ "versions": [
+  {
+   "version": "2026",
+   "effective_from": "0000-00-00",
+   "daycare": false,
+   "non_network_copay": 0,
+   "copay_cap": null
+  },
+  {
+   "version": "2027.1",
+   "effective_from": "2027-01-01",
+   "daycare": true,
+   "non_network_copay": 15,
+   "copay_cap": 30
+  }
+ ]
+}
