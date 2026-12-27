@@ -2,7 +2,8 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
+    PYTHONPATH=/app \
+    OMP_THREAD_LIMIT=1
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr \
@@ -16,5 +17,6 @@ COPY extraction ./extraction
 COPY evals ./evals
 COPY rules ./rules
 COPY worker ./worker
+COPY web ./web
 
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "api.entrypoint"]

@@ -59,3 +59,15 @@ def initialize():
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS claim_pages (
+                claim_id TEXT NOT NULL REFERENCES claims(claim_id) ON DELETE CASCADE,
+                source_file TEXT NOT NULL,
+                page INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                image_bytes BYTEA NOT NULL,
+                PRIMARY KEY (claim_id, source_file, page)
+            )
+            """
+        )

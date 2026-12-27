@@ -2,8 +2,12 @@ import hmac
 import os
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.store import connect, initialize
@@ -47,6 +51,11 @@ def _hook_enabled():
 
 @app.get("/health")
 def health():
+    try:
+        with connect() as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return {"status": "ok"}
 
 
@@ -102,6 +111,53 @@ def get_claim_status(claim_id: str):
     return {"status": status, "result": claim["result"] if status == "ready" else None}
 
 
+@app.get("/api/eval/claims/{claim_id}/pages")
+def get_claim_pages(claim_id: str):
+    if not _hook_enabled():
+        raise HTTPException(status_code=404, detail="Evaluation hook is disabled")
+    with connect() as conn:
+        pages = conn.execute(
+            """
+            SELECT source_file, page, sha256
+            FROM claim_pages WHERE claim_id = %s
+            ORDER BY source_file, page
+            """,
+            (claim_id,),
+        ).fetchall()
+    return [
+        {
+            **page,
+            "image_url": (
+                f"/api/eval/claims/{claim_id}/pages/"
+                f"{page['source_file']}/{page['page']}"
+            ),
+        }
+        for page in pages
+    ]
+
+
+@app.get("/api/eval/claims/{claim_id}/pages/{source_file}/{page_number}")
+def get_claim_page(claim_id: str, source_file: str, page_number: int):
+    if not _hook_enabled():
+        raise HTTPException(status_code=404, detail="Evaluation hook is disabled")
+    with connect() as conn:
+        page = conn.execute(
+            """
+            SELECT image_bytes FROM claim_pages
+            WHERE claim_id = %s AND source_file = %s AND page = %s
+            """,
+            (claim_id, source_file, page_number),
+        ).fetchone()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Claim page not found")
+    media_type = (
+        "image/png"
+        if page["image_bytes"].startswith(b"\x89PNG\r\n\x1a\n")
+        else "image/jpeg"
+    )
+    return Response(content=page["image_bytes"], media_type=media_type)
+
+
 @app.post("/api/eval/claims/{claim_id}/network-override", status_code=202)
 def override_network(
     claim_id: str,
@@ -140,3 +196,10 @@ def override_network(
             (request.network, claim_id),
         )
     return {"status_url": f"/api/eval/claims/{claim_id}"}
+
+
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).resolve().parent.parent / "web", html=True),
+    name="web",
+)

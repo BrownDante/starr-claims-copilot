@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Starr Claims Demo</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; color: #172033; }
+      label { display: block; margin: 1rem 0 .35rem; font-weight: 600; }
+      input, textarea, button { box-sizing: border-box; font: inherit; padding: .65rem; width: 100%; }
+      textarea { min-height: 7rem; }
+      button { margin-top: 1rem; cursor: pointer; }
+      #output { white-space: pre-wrap; margin-top: 1rem; }
+      img { display: block; max-width: 100%; margin-top: 1rem; border: 1px solid #ccd2df; }
+    </style>
+  </head>
+  <body>
+    <h1>Starr Claims Demo</h1>
+    <p>Use synthetic claims only. Enter one public PDF or image URL per line.</p>
+    <form id="claim-form">
+      <label for="claim-id">Claim ID</label>
+      <input id="claim-id" required>
+      <label for="policy-number">Policy number</label>
+      <input id="policy-number" required>
+      <label for="files">Document URLs</label>
+      <textarea id="files" required></textarea>
+      <label><input id="network" type="checkbox" checked style="width:auto"> In network</label>
+      <button type="submit">Evaluate claim</button>
+    </form>
+    <div id="output" role="status"></div>
+    <img id="page" alt="First extracted document page" hidden>
+    <script>
+      const form = document.getElementById("claim-form");
+      const output = document.getElementById("output");
+      const pageImage = document.getElementById("page");
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        output.textContent = "Submitting...";
+        pageImage.hidden = true;
+        try {
+          const response = await fetch("/api/eval/claims", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              claim_id: document.getElementById("claim-id").value,
+              policy_number: document.getElementById("policy-number").value,
+              files: document.getElementById("files").value.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
+              network: document.getElementById("network").checked
+            })
+          });
+          if (!response.ok) throw new Error(await response.text());
+          const { status_url: statusUrl } = await response.json();
+          while (true) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            const statusResponse = await fetch(statusUrl);
+            if (!statusResponse.ok) throw new Error(await statusResponse.text());
+            const status = await statusResponse.json();
+            output.textContent = status.status === "ready"
+              ? JSON.stringify(status.result, null, 2)
+              : `Claim status: ${status.status}`;
+            if (status.status === "failed") break;
+            if (status.status === "ready") {
+              const pagesResponse = await fetch(`${statusUrl}/pages`);
+              const pages = await pagesResponse.json();
+              if (pages.length) {
+                pageImage.src = pages[0].image_url;
+                pageImage.hidden = false;
+              }
+              break;
+            }
+          }
+        } catch (error) {
+          output.textContent = `Request failed: ${error.message}`;
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -3,6 +3,51 @@
 Deterministic claim adjudication with a human review step. Money and decisions are computed by the
 ported rules engine; OCR only supplies text.
 
+## Render + Neon demo deployment
+
+The Render Free demo is hosted in Singapore (outside India) and is for synthetic data only.
+Production claims must be hosted and processed in an India region. Render supplies HTTPS on the
+service's `onrender.com` hostname; no VM, `sslip.io`, or Caddy proxy is used. Free web services can
+sleep when idle, so the first request after inactivity may be slow. Claim state, results, duplicate
+fingerprints, and extracted page images are stored in Neon Postgres, not on the ephemeral service
+filesystem.
+
+The Render web service runs one API process and one sequential worker in the same 512 MB container.
+OCR is limited with `OMP_THREAD_LIMIT=1`. On-prem Compose continues to run the API and worker as
+separate services.
+
+### Exact setup steps
+
+1. In Neon, select **New Project**, choose **Singapore (`aws-ap-southeast-1`)**, and create the
+   project. Copy its PostgreSQL connection string; keep it private.
+2. From the repository root on the laptop, set the Neon connection string and local gold-pack
+   directory in the terminal, then seed the persistent duplicate index:
+
+   ```powershell
+   $env:DATABASE_URL = Read-Host "Neon PostgreSQL connection string"
+   $env:CLAIMS_PACK_DIR = "C:\path\to\claims-pack"
+   python -m evals.seed_duplicates
+   ```
+
+   Use a direct Neon connection string with SSL enabled. The laptop needs network access to Neon,
+   Python dependencies from `requirements.txt`, Tesseract, and the unpacked 60-claim pack.
+3. Push this repository to GitHub. In Render, select **New +** → **Blueprint**, connect
+   `BrownDante/starr-claims-copilot`, select `main`, and click **Apply**.
+4. When prompted for `DATABASE_URL`, paste the Neon connection string into Render's secret field.
+   Keep `EVAL_HOOK_ENABLED=true`, `TEST_ALLOW_LOCAL_DOWNLOADS=false`, and `OMP_THREAD_LIMIT=1` as
+   configured by `render.yaml`. Do not add claim files or credentials to GitHub.
+5. Wait for the Render service's first deploy to finish. Open **Settings** and confirm the service
+   is a **Free** Docker web service in **Singapore**, then open **Events** and confirm the deploy is
+   live. Render restarts failed web services; its free filesystem is ephemeral and no disk is
+   configured.
+6. Open `https://<service-name>.onrender.com/health`; expect `{"status":"ok"}`. The root page is a
+   minimal synthetic-claim evaluation UI. Submit one gold claim using URLs that Render can fetch,
+   then wait for its `ready` result. A live gold result must be recorded from that public URL; local
+   results below are not evidence of a live deployment.
+
+The Blueprint generates `OFFICER_OVERRIDE_TOKEN` in Render. It is not displayed in this README.
+The evaluation page is a minimal demo, not the authenticated officer workbench.
+
 ## Local setup
 
 Requirements: Docker Compose. Copy `.env.example` to `.env`, set a private `POSTGRES_PASSWORD`, and use:
@@ -20,7 +65,7 @@ Set `OFFICER_OVERRIDE_TOKEN` to enable authenticated network overrides; the call
 To run the text-fixture tests without Docker, install `requirements.txt` and `pytest`:
 
 ```powershell
-python -m pytest starr-engine\test_change.py starr-engine\test_port.py
+python -m pytest extraction\test_ocr.py starr-engine\test_change.py starr-engine\test_port.py
 ```
 
 To run the 20-claim gold evaluation against the container OCR and seeded duplicate index, set the
@@ -68,3 +113,5 @@ docker compose run --rm -v C:\path\to\claims-pack:/claims:ro -e CLAIMS_PACK_DIR=
 - The evaluation API uses the request's `network` value. Core SOAP policy lookup, ordinary officer login/
   workbench, and a hospital network table are not implemented in this step.
 - OCR is local Tesseract; handwritten documents need a later vision extraction provider.
+  - Render + Neon deployment is configured but is not verified live until the dashboard setup above
+    is completed. Do not submit real policyholder data to the Singapore demo.

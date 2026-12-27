@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16
+    restart: always
     environment:
       POSTGRES_DB: starr
       POSTGRES_USER: starr
@@ -15,6 +16,7 @@ services:
 
   api:
     build: .
+    restart: always
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       DATABASE_URL: postgresql://starr:${POSTGRES_PASSWORD:-starr-local-only}@db:5432/starr
@@ -28,6 +30,7 @@ services:
 
   worker:
     build: .
+    restart: always
     command: ["python", "-m", "worker.processor"]
     environment:
       DATABASE_URL: postgresql://starr:${POSTGRES_PASSWORD:-starr-local-only}@db:5432/starr

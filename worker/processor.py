@@ -143,12 +143,48 @@ def _stage(claim_id, stage):
         )
 
 
+def recover_stuck_jobs():
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE claims SET status = 'queued', progress_stage = 'queued',
+                claimed_at = NULL, next_attempt_at = now(),
+                last_error = 'Recovered after worker restart', updated_at = now()
+            WHERE status = 'processing' AND attempt_count < max_attempts
+            """
+        )
+        conn.execute(
+            """
+            UPDATE claims SET status = 'failed', progress_stage = 'failed',
+                claimed_at = NULL,
+                last_error = 'Worker restarted after the final attempt',
+                updated_at = now()
+            WHERE status = 'processing' AND attempt_count >= max_attempts
+            """
+        )
+
+
 def process_claim(claim):
     claim_id = claim["claim_id"]
     with tempfile.TemporaryDirectory() as tmp:
         paths = download_documents(claim["files"], tmp)
         _stage(claim_id, "extracting")
-        documents = extract_documents(paths)
+        with connect() as conn:
+            conn.execute("DELETE FROM claim_pages WHERE claim_id = %s", (claim_id,))
+
+            def persist_page(source_file, page, sha256, image_bytes):
+                conn.execute(
+                    """
+                    INSERT INTO claim_pages
+                        (claim_id, source_file, page, sha256, image_bytes)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (claim_id, source_file, page) DO UPDATE SET
+                        sha256 = EXCLUDED.sha256, image_bytes = EXCLUDED.image_bytes
+                    """,
+                    (claim_id, source_file, page, sha256, image_bytes),
+                )
+
+            documents = extract_documents(paths, on_page=persist_page)
         _stage(claim_id, "adjudicating")
         with connect() as conn:
             seen = {
@@ -233,15 +269,25 @@ def run_forever():
     from api.store import initialize
 
     initialize()
-    while True:
-        claim = _job_claim()
-        if claim is None:
+    with connect() as lock_conn:
+        while True:
+            acquired = lock_conn.execute(
+                "SELECT pg_try_advisory_lock(742819031)"
+            ).fetchone()["pg_try_advisory_lock"]
+            lock_conn.commit()
+            if acquired:
+                break
             time.sleep(1)
-            continue
-        try:
-            process_claim(claim)
-        except Exception as exc:
-            _fail(claim, exc)
+        recover_stuck_jobs()
+        while True:
+            claim = _job_claim()
+            if claim is None:
+                time.sleep(1)
+                continue
+            try:
+                process_claim(claim)
+            except Exception as exc:
+                _fail(claim, exc)
 
 
 if __name__ == "__main__":
