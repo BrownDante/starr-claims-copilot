@@ -2,8 +2,10 @@ import ipaddress
 import json
 import os
 import socket
+import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -23,6 +25,10 @@ ALLOWED_TYPES = {
 }
 
 
+class DocumentHostResolutionError(ValueError):
+    pass
+
+
 def _is_test_allowlist_enabled():
     return (
         os.environ.get("APP_ENV") == "test"
@@ -40,7 +46,7 @@ def _validate_url(url):
             for result in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
         }
     except OSError as exc:
-        raise ValueError(f"Unable to resolve document host: {parsed.hostname}") from exc
+        raise DocumentHostResolutionError("Unable to resolve document host") from exc
     if not _is_test_allowlist_enabled() and any(
         not address.is_global for address in addresses
     ):
@@ -135,12 +141,13 @@ def _job_claim():
         ).fetchone()
 
 
-def _stage(claim_id, stage):
+def _stage(claim, stage):
     with connect() as conn:
         conn.execute(
             "UPDATE claims SET progress_stage = %s, updated_at = now() WHERE claim_id = %s",
-            (stage, claim_id),
+            (stage, claim["claim_id"]),
         )
+    claim["progress_stage"] = stage
 
 
 def recover_stuck_jobs():
@@ -168,7 +175,7 @@ def process_claim(claim):
     claim_id = claim["claim_id"]
     with tempfile.TemporaryDirectory() as tmp:
         paths = download_documents(claim["files"], tmp)
-        _stage(claim_id, "extracting")
+        _stage(claim, "extracting")
         with connect() as conn:
             conn.execute("DELETE FROM claim_pages WHERE claim_id = %s", (claim_id,))
 
@@ -185,7 +192,7 @@ def process_claim(claim):
                 )
 
             documents = extract_documents(paths, on_page=persist_page)
-        _stage(claim_id, "adjudicating")
+        _stage(claim, "adjudicating")
         with connect() as conn:
             seen = {
                 row["fingerprint"]: row["claim_id"]
@@ -247,6 +254,7 @@ def process_claim(claim):
 def _fail(claim, exc):
     retry = claim["attempt_count"] < claim["max_attempts"]
     delay = min(60, 2 ** claim["attempt_count"])
+    reason = _failure_reason(exc)
     with connect() as conn:
         conn.execute(
             """
@@ -259,10 +267,38 @@ def _fail(claim, exc):
                 "queued" if retry else "failed",
                 "retry_wait" if retry else "failed",
                 delay,
-                f"{type(exc).__name__}: {exc}"[:2000],
+                reason,
                 claim["claim_id"],
             ),
         )
+
+
+def _failure_reason(exc):
+    if isinstance(exc, DocumentHostResolutionError):
+        return "Unable to resolve document host"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"Document server returned HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "Document download timed out"
+    if isinstance(exc, httpx.RequestError):
+        return "Document download request failed"
+    if isinstance(exc, ValueError):
+        return "Invalid document or request data"
+    return f"Claim processing failed ({type(exc).__name__})"
+
+
+def _log_job_failure(claim, exc):
+    print(
+        "Worker job failed "
+        f"job_id={claim['claim_id']} "
+        f"stage={claim.get('progress_stage', 'unknown')} "
+        f"exception_type={type(exc).__name__}",
+        file=sys.stdout,
+        flush=True,
+    )
+    print("Traceback (most recent call last):", file=sys.stdout, flush=True)
+    traceback.print_tb(exc.__traceback__, file=sys.stdout)
+    sys.stdout.flush()
 
 
 def run_forever():
@@ -287,6 +323,7 @@ def run_forever():
             try:
                 process_claim(claim)
             except Exception as exc:
+                _log_job_failure(claim, exc)
                 _fail(claim, exc)
 
 

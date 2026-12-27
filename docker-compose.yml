@@ -31,11 +31,13 @@ services:
   worker:
     build: .
     restart: always
+    mem_limit: 512m
     command: ["python", "-m", "worker.processor"]
     environment:
       DATABASE_URL: postgresql://starr:${POSTGRES_PASSWORD:-starr-local-only}@db:5432/starr
       APP_ENV: ${APP_ENV:-production}
       TEST_ALLOW_LOCAL_DOWNLOADS: ${TEST_ALLOW_LOCAL_DOWNLOADS:-false}
+      PYTHONUNBUFFERED: "1"
     depends_on:
       db:
         condition: service_healthy
