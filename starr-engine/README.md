@@ -1,8 +1,11 @@
-# Starr claims rules engine (first cut)
-Files: engine.py (parse + adjudicate), policies.json (versioned rules), test_engine.py.
-Run: unzip the claims pack, OCR each file with ocr.sh into an ocr/ folder, then `python3 engine.py`.
-Paths are set for /home/claude/pack and /home/claude/ocr; change them for your machine.
+# Seed engine port
 
-Not implemented: passing FirstPolicyStartDate from SOAP GetPolicy into the waiting-period check, sum insured cap,
-day-care / 24 hour rule (1.1), handwriting, SOAP adapter, API, UI.
-Fitted to the gold set, confirm with client: 5% non-payable tolerance for approve vs partial; per-line rounding.
+The deterministic engine and policy config now live in `../rules/`. The original change-request fixtures and
+regression tests remain in this directory. From the repository root, run:
+
+```powershell
+python -m pytest starr-engine\test_change.py starr-engine\test_port.py starr-engine\test_engine.py
+```
+
+For the real gold evaluation, set `CLAIMS_PACK_DIR` to the unpacked pack and use `python -m evals.run_gold`.
+OCR is performed locally; claim documents and evaluation data are not copied into this repository.

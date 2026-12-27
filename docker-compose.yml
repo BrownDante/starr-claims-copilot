@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: starr
+      POSTGRES_USER: starr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-starr-local-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U starr -d starr"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - starr-db:/var/lib/postgresql/data
+
+  api:
+    build: .
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql://starr:${POSTGRES_PASSWORD:-starr-local-only}@db:5432/starr
+      EVAL_HOOK_ENABLED: ${EVAL_HOOK_ENABLED:-false}
+      OFFICER_OVERRIDE_TOKEN: ${OFFICER_OVERRIDE_TOKEN:-}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "worker.processor"]
+    environment:
+      DATABASE_URL: postgresql://starr:${POSTGRES_PASSWORD:-starr-local-only}@db:5432/starr
+      APP_ENV: ${APP_ENV:-production}
+      TEST_ALLOW_LOCAL_DOWNLOADS: ${TEST_ALLOW_LOCAL_DOWNLOADS:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  starr-db:

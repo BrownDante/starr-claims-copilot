@@ -1,5 +1,10 @@
 """Change request M7. Runs without the claims pack: python3 test_change.py (or pytest)."""
-import engine as E
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from rules import engine as E
 
 def claim(plan='Starr Smart Health', adm='2027-02-10', dis='2027-02-13', dob='1990-01-01', si='500,000',
           rate=4000, lines=(('Room rent',12000),('Pharmacy',8000)), diag='Pneumonia (J18.9)', note=''):
